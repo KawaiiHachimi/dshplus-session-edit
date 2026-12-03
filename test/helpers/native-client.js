@@ -1,5 +1,3 @@
-import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { build } from 'esbuild';
@@ -17,34 +15,22 @@ const browserReact = {
   },
 };
 
-// DSH 0.2.3 inlines each CSS module's class map as its own build region just
-// before the component that reads it, so extraction follows those references
-// instead of the removed `import css from './X.module.css'` lines.
-const CSS_REGION = '\\0dsh-css:';
-
-function regions(source) {
-  const table = new Map();
-  const pattern = /\/\/#region ([^\n]+)\n([\s\S]*?)\n\/\/#endregion/g;
-  for (const match of source.matchAll(pattern)) table.set(match[1], { body: match[2], index: match.index });
-  return table;
+/** Replace one module with a fixture body, tagged with the loader its contents need. */
+function stubs(entries) {
+  return {
+    name: 'fixture-stubs',
+    setup(builder) {
+      const paths = Object.keys(entries);
+      const filter = new RegExp('^(?:' + paths.map(path => path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')$');
+      builder.onResolve({ filter }, args => ({ path: args.path, namespace: 'fixture-stub' }));
+      builder.onLoad({ filter: /.*/, namespace: 'fixture-stub' }, args => entries[args.path]);
+    },
+  };
 }
 
-function extract(source, names) {
-  const table = regions(source);
-  const picked = new Map();
-  const take = key => {
-    const entry = table.get(key);
-    assert.ok(entry, 'Native DSH region missing: ' + key);
-    if (picked.has(key)) return;
-    picked.set(key, entry);
-    for (const [candidate, region] of table) {
-      if (!candidate.startsWith(CSS_REGION)) continue;
-      const binding = /var (\w+) = \{/.exec(region.body)?.[1];
-      if (binding && new RegExp('\\b' + binding + '\\b').test(entry.body)) take(candidate);
-    }
-  };
-  for (const name of names) take('lib/types/' + name + '.js');
-  return [...picked.values()].sort((a, b) => a.index - b.index).map(entry => entry.body).join('\n');
+/** Directory of an installed package, independent of which entry its exports map. */
+function packageRoot(name) {
+  return dirname(require.resolve(name + '/package.json'));
 }
 
 async function bundle(contents, resolveDir, plugins = []) {
@@ -58,41 +44,50 @@ async function bundle(contents, resolveDir, plugins = []) {
   };
 }
 
-// Read the published components rather than maintaining lookalike controls.
-// Unrelated Markdown/highlighter code is omitted so its dependencies are not
-// needed just to test the host's Button, InlineEditor, Menu, Modal and Tooltip.
+/**
+ * Bundle the published UI the plugin attaches to: DSH's own primitives and the
+ * native composer. Both are read from the package's TypeScript sources with
+ * only the editor and the surrounding services replaced, so the fixture renders
+ * the real components instead of lookalikes.
+ */
 export async function nativeClientFixture() {
-  const primitivesPath = require.resolve('@deepseek-ai/dsh-client-ui-primitives');
-  const source = await readFile(primitivesPath, 'utf8');
-  const names = [
-    'icons/artwork', 'icons/index', 'Button', 'InlineEditor',
-    'overlay-top-margin', 'keyboard-composition', 'focus',
-    'ShortcutKeys', 'MenuSurface', 'Menu', 'MenuGroup', 'useAnchoredMaxHeight',
-    'useDismissOnOutsidePointer', 'clipboard',
-    'Modal', 'input-modality', 'Tooltip', 'Toast',
-  ];
-  const body = extract(source, names);
-  // Only React and clsx are hoisted to the page; every other module the
-  // extracted regions mention is inlined by the build itself.
-  const imports = source.split('\n')
-    .filter(line => /^import /.test(line) && /from "(?:react|react-dom|react\/jsx-runtime|clsx)";/.test(line))
-    .join('\n');
-  const primitives = await bundle(imports + '\n' + body + `
+  const primitives = packageRoot('@deepseek-ai/dsh-client-ui-primitives');
+  const source = path => join(primitives, 'src/client', path);
+
+  const ui = await bundle(`
+    import { Button } from ${JSON.stringify(source('Button.tsx'))};
+    import { InlineEditor } from ${JSON.stringify(source('InlineEditor.tsx'))};
+    import { Menu, MenuItemButton } from ${JSON.stringify(source('Menu.tsx'))};
+    import { Modal } from ${JSON.stringify(source('Modal.tsx'))};
+    import { Toast } from ${JSON.stringify(source('Toast.tsx'))};
+    import { Tooltip } from ${JSON.stringify(source('Tooltip.tsx'))};
+    import { writeClipboard } from ${JSON.stringify(source('clipboard.ts'))};
+    import { focusWithoutRing, isMobileDevice } from ${JSON.stringify(source('focus.ts'))};
+    import * as icons from ${JSON.stringify(source('icons/index.tsx'))};
     window.NativeUI = { Button, InlineEditor, Menu, MenuItemButton, Modal, Toast, Tooltip, writeClipboard,
       focusWithoutRing, isMobileDevice,
-      IconEditOutlineRegular, IconRefreshOutlineRegular, IconCopyOutlineRegular,
-      IconCheckOutlineRegular, IconBranchOutlineRegular, IconTriangleRightFillRegular,
-      IconEllipsisOutlineRegular, IconWarningOutlineRegular, IconPlusOutlineMedium };
-  `, dirname(primitivesPath));
+      IconEditOutlineRegular: icons.IconEditOutlineRegular,
+      IconRefreshOutlineRegular: icons.IconRefreshOutlineRegular,
+      IconCopyOutlineRegular: icons.IconCopyOutlineRegular,
+      IconCheckOutlineRegular: icons.IconCheckOutlineRegular,
+      IconBranchOutlineRegular: icons.IconBranchOutlineRegular,
+      IconTriangleRightFillRegular: icons.IconTriangleRightFillRegular,
+      IconEllipsisOutlineRegular: icons.IconEllipsisOutlineRegular,
+      IconWarningOutlineRegular: icons.IconWarningOutlineRegular,
+      IconPlusOutlineMedium: icons.IconPlusOutlineMedium,
+      IconPlusOutlineRegular: icons.IconPlusOutlineRegular };
+  `, primitives);
 
-  // DSH 0.2.2 minifies the conversation client bundle, so its composer is read
-  // from the published source instead of named build regions. Only the Lexical
-  // editor, the DOM bindings that drive it, and external services are replaced;
-  // the InputBar body, its styles and its submission policy stay real.
-  const conversationPath = require.resolve('@deepseek-ai/dsh-client-ui-conversation/client');
-  const conversationRoot = dirname(dirname(conversationPath));
-  const composerStubs = {
-    '../input/editor/DraftEditor.tsx': `
+  const conversation = packageRoot('@deepseek-ai/dsh-client-ui-conversation');
+  const composerSource = path => join(conversation, 'src/client', path);
+  const composer = await bundle(`
+    import { InputBar } from ${JSON.stringify(composerSource('skeleton/InputBar.tsx'))};
+    import { en } from ${JSON.stringify(composerSource('locales.ts'))};
+    window.NativeInputBar = InputBar;
+    window.NativeConversationLocale = en;
+  `, conversation, [stubs({
+    '@deepseek-ai/dsh-client-ui-primitives/client': { contents: 'module.exports = window.NativeUI;', loader: 'js' },
+    '../input/editor/DraftEditor.tsx': { loader: 'tsx', contents: `
       import * as react from 'react';
       export function DraftEditor({editable, ariaLabel}) {
         const ref = react.useRef(null);
@@ -105,52 +100,28 @@ export async function nativeClientFixture() {
           suppressContentEditableWarning: true, 'data-testid': 'native-draft',
           onInput: event => window.fixture.setInput({draft: event.currentTarget.textContent}),
         });
-      }`,
-    '../input/editor/view-binding.ts': `
+      }` },
+    '../input/editor/view-binding.ts': { loader: 'ts', contents: `
       export const focusDraftEditor = () => {};
       export const installDraftFilePicker = () => () => {};
       export const installDraftKeyboardDismissal = () => () => {};
       export const installDraftKeymap = () => () => {};
       export const installDraftWheel = () => () => {};
       export const keepDraftFocus = event => event.preventDefault();
-      export const revealDraftSelection = () => {};`,
-    '../service.ts': `
-      export const isImageMediaType = value =>
-        ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(value);`,
-    './ContextMeter.tsx': 'export const ContextMeter = () => null;',
-    './control-row-layout.ts': 'export const observeControlRow = () => () => {};',
-    '../../submission-settings.ts': `
+      export const revealDraftSelection = () => {};` },
+    '../service.ts': { loader: 'ts', contents: `
+      export const IMAGE_MEDIA_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+      export const isImageMediaType = value => IMAGE_MEDIA_TYPES.includes(value);` },
+    './ContextMeter.tsx': { contents: 'export const ContextMeter = () => null;', loader: 'tsx' },
+    './control-row-layout.ts': { contents: 'export const observeControlRow = () => () => {};', loader: 'ts' },
+    '../../submission-settings.ts': { loader: 'ts', contents: `
       export const BUSY_ENTER_FIELD = 'busyEnter';
-      export const DEFAULT_BUSY_ENTER_BEHAVIOR = 'queue';`,
-    '@deepseek-ai/dsh-client-store': `
-      export const createSnapshotStore = initial => ({ getState: () => initial, subscribe: () => () => {} });`,
-  };
-
-  const composerStub = {
-    name: 'fixture-composer',
-    setup(builder) {
-      builder.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ },
-        () => ({ path: 'primitives', namespace: 'fixture-primitives' }));
-      builder.onLoad({ filter: /.*/, namespace: 'fixture-primitives' },
-        () => ({ contents: 'module.exports = window.NativeUI;', loader: 'js' }));
-      builder.onResolve({ filter: /^(?:\.\.\/(?:input\/editor\/(?:DraftEditor\.tsx|view-binding\.ts)|service\.ts)|\.\/(?:ContextMeter\.tsx|control-row-layout\.ts)|\.\.\/\.\.\/submission-settings\.ts|@deepseek-ai\/dsh-client-store)$/ },
-        args => ({ path: args.path, namespace: 'fixture-composer' }));
-      builder.onLoad({ filter: /.*/, namespace: 'fixture-composer' }, args => {
-        const contents = composerStubs[args.path];
-        assert.ok(contents, 'Unexpected composer dependency: ' + args.path);
-        return { contents, loader: args.path.endsWith('.tsx') ? 'tsx' : 'ts' };
-      });
-    },
-  };
-
-  const composer = await bundle(`
-    import { InputBar } from ${JSON.stringify(join(conversationRoot, 'src/client/skeleton/InputBar.tsx'))};
-    import { en } from ${JSON.stringify(join(conversationRoot, 'src/client/locales.ts'))};
-    window.NativeInputBar = InputBar;
-    window.NativeConversationLocale = en;
-  `, conversationRoot, [composerStub]);
+      export const DEFAULT_BUSY_ENTER_BEHAVIOR = 'queue';` },
+    '@deepseek-ai/dsh-client-store': { loader: 'ts', contents: `
+      export const createSnapshotStore = initial => ({ getState: () => initial, subscribe: () => () => {} });` },
+  })]);
   return {
-    js: primitives.js + '\n' + composer.js,
-    css: primitives.css + '\n' + composer.css,
+    js: ui.js + '\n' + composer.js,
+    css: ui.css + '\n' + composer.css,
   };
 }

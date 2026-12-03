@@ -254,6 +254,9 @@ function bootFixture() {
         h(window.NativeInputBar, {
           ...common, variant: 'composer', keyboard, inputActions: { pruneAttachments() {} },
           useAccess: () => true,
+          useMobile: () => false,
+          useDocumentPortal: () => document.body,
+          renderSlotChain: () => null,
           registerFileIntake: () => () => {},
           addFiles: () => {},
           removeAttachment: () => {},

@@ -8,7 +8,7 @@ import Projections from '@deepseek-ai/dsh-session-projection';
 import Agents from '@deepseek-ai/dsh-agent';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
 import Tools from '@deepseek-ai/dsh-tools';
-import * as NativeToolExecutor from '@deepseek-ai/dsh-tool-executor-native';
+import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native';
 import AgentLoop from '@deepseek-ai/dsh-agent-loop';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import * as Jsonl from '@deepseek-ai/dsh-session-persistence-jsonl';
@@ -73,7 +73,7 @@ export async function createRuntime(t, config = {}, runtimeOptions = {}) {
   await mount(Agents, {});
   await mount(SystemPrompt, { includeHarnessIdentity: false, includeRuntimeContext: false });
   await mount(Tools, {});
-  await mount(NativeToolExecutor, {});
+  await mount(NativeToolRegistry, {});
 
   class OfflineLlm extends Service {
     constructor() {

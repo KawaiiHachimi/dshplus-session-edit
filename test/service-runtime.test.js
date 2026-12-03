@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import SessionTitleService from '@deepseek-ai/dsh-session-title';
 import { createRuntime, chunks, code, human, text, userEvents } from './helpers/runtime.js';
-import { buildForkSeed } from '@deepseek-ai/dsh-session/fork';
+import { buildForkSeed } from '@deepseek-ai/dsh-session';
 import { z } from 'zod';
 
 const options = { timeout: 15_000 };
