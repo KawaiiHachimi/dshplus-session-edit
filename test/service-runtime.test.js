@@ -16,6 +16,25 @@ const editCommand = (agent, target, action = 'retry', replacementText) => ({
   ...(action === 'edit' ? { replacementText } : {}),
 });
 
+test('editing the first message keeps the system prompt inside its turn', options, async t => {
+  const f = await createRuntime(t);
+  const source = await f.createSource();
+  const before = await f.send(source.agent, 'First input.');
+  const target = userEvents(before)[0];
+  const surfaceHead = before.find(event => event.surfaceOp !== undefined);
+  assert.equal(surfaceHead.type, 'system/message', 'the opening turn records the system prompt first');
+  await f.engine.execute(editCommand(source.agent, target, 'edit', 'Edited first input.'));
+  const agent = f.ctx.agents.get(source.agent.id);
+  await agent.whenIdle();
+  await f.host.flush(agent);
+  const stored = await f.readStored(source.agent.id);
+  // The prompt record must stay the first surface node and inside an open turn,
+  // so this turn keeps its boundaries and is closed instead of removed.
+  assert.equal(stored.find(event => event.surfaceOp !== undefined).type, 'system/message');
+  assert.deepEqual(userEvents(stored).map(event => text(event.data)), ['Edited first input.']);
+  assert.equal(stored.some(event => event.type === 'turn/start'), true);
+});
+
 for (const compression of ['none', 'zstd']) {
   for (const action of ['edit', 'retry']) {
     test(`real ${action} rewrites the same ${compression} session and regenerates only its suffix`, options, async t => {
