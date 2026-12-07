@@ -1,6 +1,8 @@
-// DSH 0.2.1-rc.2 has no primary-action slot. Keep its InputBar mounted and
-// borrow the native action's position/classes only for empty-draft continuation.
-// The right-hand slot and data-composer-card are owned by that same InputBar.
+// The Continue control borrows the native composer's primary action instead of
+// replacing the InputBar: it renders in the right-hand slot, hides the native
+// primary while available and copies its classes and position. data-composer-card,
+// contenteditable and the button discovery below are DOM contracts of the host
+// InputBar, covered by the browser test that bundles the published component.
 export function useNativePrimary(React, marker, sessionId) {
   const [anchor, setAnchor] = React.useState(null);
   React.useLayoutEffect(() => {

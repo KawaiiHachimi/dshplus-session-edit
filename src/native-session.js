@@ -1,6 +1,7 @@
-// DSH 0.2.1-rc.2 treats an ordinary Session removal as permanent and merges
-// projections with higher-seq-wins. A same-ID history rewrite needs a new
-// baseline while keeping the retained binding, editor draft and UI subscriptions.
+// A same-ID history rewrite replaces the stored log, so the client has to drop
+// the old projection baseline and resync while keeping the retained binding,
+// editor draft and UI subscriptions. These are host-private client fields:
+// native-session.test.js pins their shape, and a change fails loudly below.
 export function createSessionReloader(sessions) {
   const pending = new Map();
   return function reload(sessionId, summary) {

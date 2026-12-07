@@ -386,6 +386,8 @@ test('rewriteSeed drops stale auto-titles on edit, preserves valid auto-titles o
     source: { kind: 'fallback' },
   });
   push('plan/mode', { enabled: true });
+  push('workspace-root/change', { cwd: '/changed' });
+  push('goal/change', { kind: 'goal/change', operation: 'create', goal: { text: 'g' } });
   const snapshot = {
     events,
     header: { id: 'source', cwd: '/fixture', isSeeded: true },
@@ -407,6 +409,14 @@ test('rewriteSeed drops stale auto-titles on edit, preserves valid auto-titles o
   assert.deepEqual(
     editedSeed.events.findLast(event => event.type === 'plan/mode')?.data,
     { enabled: true },
+  );
+  assert.deepEqual(
+    editedSeed.events.findLast(event => event.type === 'workspace-root/change')?.data,
+    { cwd: '/changed' },
+  );
+  assert.deepEqual(
+    editedSeed.events.findLast(event => event.type === 'goal/change')?.data,
+    { kind: 'goal/change', operation: 'create', goal: { text: 'g' } },
   );
 
   const retryPlan = planOperation(

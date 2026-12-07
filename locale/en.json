@@ -41,5 +41,6 @@
   "error.closing": "Plugin is unloading",
   "error.unsupported-backend": "JSONL storage required",
   "error.regeneration-failed": "Saved, but regeneration failed",
-  "error.refresh-failed": "Updated, please reopen session"
+  "error.refresh-failed": "Updated, please reopen session",
+  "error.incompatible-host": "Unsupported host version"
 }

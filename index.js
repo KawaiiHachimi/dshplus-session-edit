@@ -1,6 +1,7 @@
 import z from '@deepseek-ai/schemastery';
 import { TypertRemoteService, RemoteError } from '@deepseek-ai/dsh-typert-protocol';
-import { remoteContribution } from './remote.js';
+import { RequestError, remoteContribution } from './remote.js';
+import { coreSupportProblems, rewriteSupportProblems } from './lib/compat.js';
 import { SessionEditEngine } from './lib/service.js';
 import { SessionEditError, publicFailure } from './lib/errors.js';
 
@@ -32,11 +33,17 @@ export class SessionEditService extends TypertRemoteService {
         {},
       );
     }
+    if (method !== 'inspect' && method !== 'execute') {
+      throw new RemoteError('gateway/bad-request', 'Unknown session-edit method.', {});
+    }
     try {
       return await this.engine[method](request);
     } catch (error) {
       if (error instanceof RemoteError) throw error;
-      if (error instanceof TypeError) throw new RemoteError('gateway/bad-request', error.message, {});
+      // Only request-shape rejections from the codec are the caller's fault.
+      if (error instanceof RequestError) {
+        throw new RemoteError('gateway/bad-request', error.message, {});
+      }
       const failure = publicFailure(error);
       throw new RemoteError(
         failure.code,
@@ -58,6 +65,10 @@ export class SessionEditService extends TypertRemoteService {
 export async function apply(ctx) {
   const engine = new SessionEditEngine(ctx);
   try {
+    const problems = [...coreSupportProblems(ctx), ...rewriteSupportProblems(ctx)];
+    if (problems.length > 0) {
+      ctx.logger?.warn?.(`session-edit: host APIs missing (${problems.join('; ')}). Editing will be unavailable until DSH or this plugin is updated.`);
+    }
     ctx.effect(() => () => engine.close(), 'sessionEdit.lifecycle');
     new SessionEditService(ctx, engine);
     const contribution = remoteContribution();

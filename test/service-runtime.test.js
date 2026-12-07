@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import SessionTitleService from '@deepseek-ai/dsh-session-title';
 import { createRuntime, chunks, code, human, text, userEvents } from './helpers/runtime.js';
+import { SessionEditEngine } from '../lib/service.js';
 import { buildForkSeed } from '@deepseek-ai/dsh-session';
 import { z } from 'zod';
 
@@ -211,6 +212,75 @@ test('a delegated Agent without a live tree root is not ordinary', options, asyn
   const inspection = await f.engine.inspect({ sessionId: source.agent.id });
   assert.equal(inspection.ordinary, false);
   await assert.rejects(f.submit(editCommand(source.agent, userEvents(events)[0])), code('owned-session'));
+});
+
+test('out-of-shape hosts fail with a clear code before touching anything', async () => {
+  const engine = new SessionEditEngine({ get: () => undefined });
+  await assert.rejects(engine.inspect({ sessionId: 'source' }), code('incompatible-host'));
+});
+
+test('maintenance work blocks rewriting without cancelling it', options, async t => {
+  const f = await createRuntime(t);
+  const source = await f.createSource();
+  const events = await f.send(source.agent, 'Original input.');
+  const target = userEvents(events)[0];
+  const finish = Promise.withResolvers();
+  let signal;
+  const work = source.agent.runMaintenance(async value => {
+    signal = value;
+    await finish.promise;
+  });
+  try {
+    assert.equal(source.agent.status, 'idle');
+    await assert.rejects(
+      f.submit(editCommand(source.agent, target, 'edit', 'Not applied.')),
+      code('source-running'),
+    );
+    assert.equal(signal.aborted, false);
+    assert.deepEqual(await f.readStored(source.agent.id), events);
+    assert.equal(f.ctx.agents.get(source.agent.id), source.agent);
+  } finally {
+    finish.resolve();
+    await work;
+  }
+});
+
+test('a stored write after the snapshot is not silently discarded', options, async t => {
+  const f = await createRuntime(t);
+  const source = await f.createSource();
+  const events = await f.send(source.agent, 'Original input.');
+  const target = userEvents(events)[0];
+  await source.dispose();
+  const snapshot = f.host.snapshot.bind(f.host);
+  let injected = false;
+  t.mock.method(f.host, 'snapshot', async id => {
+    const value = await snapshot(id);
+    if (!injected && id === source.agent.id) {
+      injected = true;
+      const handle = await f.ctx.sessionPersistence.open(id, 'write');
+      try {
+        const { events: stored } = await handle.read();
+        await handle.append([{
+          type: 'session/title',
+          seq: stored.length,
+          time: Date.now(),
+          data: { title: 'External', messageSeqs: [], source: { kind: 'user' } },
+        }]);
+        await handle.flush();
+      } finally {
+        await handle.close();
+      }
+    }
+    return value;
+  });
+  await assert.rejects(
+    f.submit(editCommand(source.agent, target, 'edit', 'Not applied.')),
+    code('session-changed'),
+  );
+  const stored = await f.readStored(source.agent.id);
+  assert.equal(stored.at(-1).type, 'session/title');
+  assert.equal(stored.at(-1).data.title, 'External');
+  assert.equal(userEvents(stored).map(event => text(event.data)).join(','), 'Original input.');
 });
 
 test('exact message resolution stays read-only for a cold session', options, async t => {

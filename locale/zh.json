@@ -41,5 +41,6 @@
   "error.closing": "插件正在卸载",
   "error.unsupported-backend": "仅支持 JSONL 存储",
   "error.regeneration-failed": "已保存，但未能重新生成",
-  "error.refresh-failed": "已更新，请重新打开会话"
+  "error.refresh-failed": "已更新，请重新打开会话",
+  "error.incompatible-host": "宿主版本不受支持"
 }

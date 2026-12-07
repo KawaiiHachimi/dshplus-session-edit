@@ -267,6 +267,15 @@ for (const [label, error, expected] of [
       details: {},
     },
   ],
+  [
+    'host internal TypeError',
+    new TypeError("Cannot read properties of undefined (reading 'id')"),
+    {
+      code: 'session-edit/host-error',
+      message: 'The host could not complete this action.',
+      details: {},
+    },
+  ],
 ]) {
   test(`RPC preserves safe ${label} through its error envelope`, async t => {
     const f = rpcFixture(t, { failure: error });

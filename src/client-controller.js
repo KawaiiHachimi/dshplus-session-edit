@@ -163,7 +163,9 @@ export function createClientController(options) {
   }
 
   async function resolveTarget(target) {
-    if (target.messageId && target.editable !== false) return target;
+    // Fresh chat nodes carry the durable message identity; the host re-checks it
+    // when executing. Anything else resolves through the server first.
+    if (target.messageId) return target;
     const value = await call('inspect', {
       sessionId: target.sessionId,
       eventSeq: target.eventSeq,
@@ -206,10 +208,23 @@ export function createClientController(options) {
     }
   }
 
+  const MAX_DRAFTS = 64;
+
+  function rememberDraft(key, text) {
+    // Re-insert so the Map's insertion order tracks recent use.
+    drafts.delete(key);
+    drafts.set(key, text);
+    while (drafts.size > MAX_DRAFTS) {
+      const oldest = drafts.keys().next().value;
+      if (oldest === key) break;
+      drafts.delete(oldest);
+    }
+  }
+
   function setText(text) {
     const current = snapshot.panel;
     if (!current || current.busy || current.loading) return;
-    drafts.set(draftKey(current.sessionId, current.eventSeq, current.messageId), text);
+    rememberDraft(draftKey(current.sessionId, current.eventSeq, current.messageId), text);
     updatePanel({ text, error: null });
   }
 

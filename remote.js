@@ -1,27 +1,36 @@
 // Shared with the browser build (bundled by esbuild; no self-containment constraint).
+
+/** Request-shape rejection from the codec boundary; host TypeErrors stay internal failures. */
+export class RequestError extends TypeError {
+  constructor(message) {
+    super(message);
+    this.name = 'RequestError';
+  }
+}
+
 export function remoteContribution() {
   const packageName = '@dshplus/session-edit';
 
   const expectObject = (value, allowed) => {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-      throw new TypeError('Expected an object.');
+      throw new RequestError('Expected an object.');
     }
     for (const key of Object.keys(value)) {
-      if (!allowed.includes(key)) throw new TypeError(`Unexpected field: ${key}`);
+      if (!allowed.includes(key)) throw new RequestError(`Unexpected field: ${key}`);
     }
     return value;
   };
 
   const expectString = (value, name, max = 512) => {
     if (typeof value !== 'string' || !value.trim() || value.length > max || value.includes('\0')) {
-      throw new TypeError(`Invalid ${name}.`);
+      throw new RequestError(`Invalid ${name}.`);
     }
     return value;
   };
 
   const expectSeq = (value, name) => {
     if (!Number.isSafeInteger(value) || value < 0 || Object.is(value, -0)) {
-      throw new TypeError(`Invalid ${name}.`);
+      throw new RequestError(`Invalid ${name}.`);
     }
     return value;
   };
@@ -46,11 +55,11 @@ export function remoteContribution() {
       action: value.action,
     };
     if (!['edit', 'retry', 'continue'].includes(value.action)) {
-      throw new TypeError('Invalid action.');
+      throw new RequestError('Invalid action.');
     }
     if (value.action === 'continue') {
       if (value.eventSeq !== undefined || value.messageId !== undefined || value.replacementText !== undefined) {
-        throw new TypeError('Continuation does not accept message target fields.');
+        throw new RequestError('Continuation does not accept message target fields.');
       }
     } else {
       output.eventSeq = expectSeq(value.eventSeq, 'eventSeq');
@@ -58,7 +67,7 @@ export function remoteContribution() {
       if (value.action === 'edit') {
         output.replacementText = expectString(value.replacementText, 'replacementText', 131072);
       } else if (value.replacementText !== undefined) {
-        throw new TypeError('Retry uses the original message content.');
+        throw new RequestError('Retry uses the original message content.');
       }
     }
     return output;
