@@ -37,7 +37,15 @@ for (const compression of ['none', 'zstd']) {
       assert.notEqual(regenerated, source.agent);
       assert.deepEqual(regenerated.session.header, header);
       const stored = await f.readStored(source.agent.id);
-      assert.deepEqual(stored.slice(0, target.seq), before.slice(0, target.seq));
+      // The edited message opens its turn, so that turn's boundary records are
+      // replaced by the message itself; every earlier turn stays byte-identical.
+      const turnStart = before.findLastIndex(event => event.type === 'turn/start' && event.seq < target.seq);
+      assert.deepEqual(stored.slice(0, turnStart), before.slice(0, turnStart));
+      assert.equal(
+        stored.slice(turnStart).some(event => event.type === 'turn/end' && event.data.reason.kind === 'aborted'),
+        false,
+        'the regenerated history must not carry a synthetic stopped turn',
+      );
       const inputs = userEvents(stored);
       assert.equal(inputs.length, 2);
       assert.notEqual(inputs[1].data.id, target.data.id);
@@ -49,8 +57,12 @@ for (const compression of ['none', 'zstd']) {
       assert.ok(seen.some(message => message.role === 'assistant' && text(message).includes('Earlier input.')));
       assert.deepEqual(f.workspace.sessionIds, [source.agent.id]);
       assert.equal((await f.ctx.sessionPersistence.list()).length, 1);
-      // Retrying the old form cannot silently submit a second regeneration.
-      await assert.rejects(f.engine.execute(editCommand(source.agent, target)), code('session-changed'));
+      // Retrying the old form cannot silently submit a second regeneration. The
+      // rewritten log is shorter, so the stale seq may already point elsewhere.
+      await assert.rejects(
+        f.engine.execute(editCommand(source.agent, target)),
+        error => code('session-changed')(error) || code('message-not-editable')(error),
+      );
     });
   }
 }

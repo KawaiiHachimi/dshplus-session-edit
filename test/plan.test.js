@@ -101,8 +101,13 @@ test('history rewrite replaces the target, drops its suffix and cancels retained
   const before = JSON.stringify(events);
   const plan = planOperation({ ...request, action: 'edit', replacementText: 'edited' }, snapshot);
   const { events: seed } = rewriteSeed(snapshot, plan, human('edited', 'edited-id'), 10);
-  assert.deepEqual(seed.slice(0, target.seq), events.slice(0, target.seq));
-  assert.equal(seed[target.seq].data.content[0].text, 'edited');
+  // The edited message opens its turn, so that turn's boundary records go with
+  // the suffix and the message starts the new tail on its own.
+  const turnStart = events.findLastIndex(event => event.type === 'turn/start');
+  assert.deepEqual(seed.slice(0, turnStart), events.slice(0, turnStart));
+  assert.equal(seed[turnStart].data.content[0].text, 'edited');
+  assert.equal(seed.some(event => event.type === 'turn/start'), false);
+  assert.equal(seed.some(event => event.type === 'turn/end'), false);
   assert.equal(seed.some(event => event.type === 'assistant/message'), false);
   assert.deepEqual(foldInbox(seed), { 'next-turn': [], 'next-step': [] });
   assert.equal(continuationPolicy(seed).available, true);
@@ -114,7 +119,8 @@ test('seq-zero history remains contiguous and resumable after editing', () => {
   const snapshot = { events, header: { id: 'source', isSeeded: false }, inheritedEventCount: 0 };
   const seed = rewriteSeed(snapshot, { eventSeq: 0 }, human('edited', 'new-id'), 10);
   assert.equal(seed.inheritedEventCount, 0);
-  assert.deepEqual(seed.events.map(event => event.seq), [0, 1, 2]);
+  // The edited message stands alone, waiting for the continuation turn.
+  assert.deepEqual(seed.events.map(event => event.seq), [0]);
   assert.equal(seed.events[0].data.content[0].text, 'edited');
   assert.equal(continuationPolicy(seed.events).available, true);
 });
