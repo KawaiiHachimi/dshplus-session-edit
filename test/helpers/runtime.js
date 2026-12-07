@@ -3,7 +3,8 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Context, Service } from '@deepseek-ai/cordis';
-import SessionStore from '@deepseek-ai/dsh-session';
+import SessionStore from '@deepseek-ai/dsh-session-store';
+import SessionDataPersisted from '@deepseek-ai/dsh-session-data-persisted';
 import Projections from '@deepseek-ai/dsh-session-projection';
 import Agents from '@deepseek-ai/dsh-agent';
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt';
@@ -91,6 +92,7 @@ export async function createRuntime(t, config = {}, runtimeOptions = {}) {
   new OfflineLlm();
 
   await mount(Jsonl, { root: join(root, 'sessions'), compression: runtimeOptions.compression ?? 'none' });
+  new SessionDataPersisted(ctx);
   if (runtimeOptions.cache) {
     new Storage(ctx);
     await mount(JsonStorage, { root: join(root, 'storage') });
